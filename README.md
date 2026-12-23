@@ -118,5 +118,8 @@ Sonoff Dashboard is a free app by Hardus Bouwer. It is not made by or connected 
 - **Need a custom app?** [E-mail me](mailto:apps@hbit.co.za?subject=I%20need%20a%20custom%20app).
 - **Changelog:** in the dashboard’s About page (`about-page.json`).
 
+## Licence
+[MIT](LICENSE). Third-party software it uses or includes keeps its own licences, listed on the app's About page, with texts in [licenses/](licenses/).
+
 ## Author
 Hardus Bouwer ([hardbouw](https://github.com/hardbouw)).
