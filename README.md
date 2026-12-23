@@ -5,8 +5,8 @@
 ## Download
 All files are on the [releases page](https://github.com/hardbouw/sonoff-dashboard/releases).
 
-- **Windows 10 and 11:** [SonoffDashboard-1.3.0-windows-x64.exe](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.0/SonoffDashboard-1.3.0-windows-x64.exe). One program file with nothing to install. It is not signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**. See [Windows](#windows).
-- **Mac:** [Sonoff-Dashboard-1.3.0.zip](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.0/Sonoff-Dashboard-1.3.0.zip), or clone this repo. It runs from source with Python 3 and opens in your browser; see [Run on a Mac](#run-on-a-mac).
+- **Windows 10 and 11:** [SonoffDashboard-1.3.1-windows-x64.exe](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.1/SonoffDashboard-1.3.1-windows-x64.exe). One program file with nothing to install. It is not signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**. See [Windows](#windows).
+- **Mac:** [Sonoff-Dashboard-1.3.1.zip](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.1/Sonoff-Dashboard-1.3.1.zip), or clone this repo. It runs from source with Python 3 and opens in your browser; see [Run on a Mac](#run-on-a-mac).
 
 ## What it does
 A local dashboard that shows live data from a Sonoff POW R2. It works with either the **stock eWeLink firmware** or **Tasmota**.
