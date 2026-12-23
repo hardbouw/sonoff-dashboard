@@ -3,7 +3,10 @@
 ![The dashboard with a simulated POWR2](docs/screenshots/dashboard.png)
 
 ## Download
-Get [Sonoff-Dashboard-1.2.1.zip](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.2.1/Sonoff-Dashboard-1.2.1.zip) from the [releases page](https://github.com/hardbouw/sonoff-dashboard/releases), or clone this repo. It runs from source with Python 3; see [Run](#run).
+All files are on the [releases page](https://github.com/hardbouw/sonoff-dashboard/releases).
+
+- **Windows 10 and 11:** [SonoffDashboard-1.3.0-windows-x64.exe](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.0/SonoffDashboard-1.3.0-windows-x64.exe). One program file with nothing to install. It is not signed, so SmartScreen may warn the first time: choose **More info**, then **Run anyway**. See [Windows](#windows).
+- **Mac:** [Sonoff-Dashboard-1.3.0.zip](https://github.com/hardbouw/sonoff-dashboard/releases/download/v1.3.0/Sonoff-Dashboard-1.3.0.zip), or clone this repo. It runs from source with Python 3 and opens in your browser; see [Run on a Mac](#run-on-a-mac).
 
 ## What it does
 A local dashboard that shows live data from a Sonoff POW R2. It works with either the **stock eWeLink firmware** or **Tasmota**.
@@ -13,7 +16,24 @@ With Tasmota you also get reactive power (var) and the device's own energy count
 
 **Tracked by the dashboard:** peak power, peak current, surge current (the biggest jump in current between two readings), min/max voltage, energy used (kWh), and a 15-minute chart.
 
-## Run
+## Windows
+
+![The Windows app with a simulated POWR2](docs/screenshots/windows.png)
+
+A native app with the same features as the Mac version, without Python, a browser or a local web server. Everything below about finding devices, Tasmota, eWeLink, controls and history applies to it too, except:
+
+- **Settings:** there are no files to edit. The eWeLink **APPID** and **APP SECRET** and the Tasmota password go in *Settings → Connections*. The Redirect URL to register is `http://127.0.0.1:8765/oauth/callback`; the app only listens there while you are signing in.
+- **Recording:** closing the window keeps it running in the notification area, so energy is still recorded. Right-click its icon to quit. *Settings → General* changes this, and can start it with Windows.
+- **Try it without a device:** *Settings → Devices → Show a simulated device*.
+- **Your data** is in `%LOCALAPPDATA%\Sonoff Dashboard`. The sign-in, device keys and passwords are in `secrets.dat`, encrypted for your Windows account. `energy_history.json` and `devices.json` have the same format as on the Mac, so you can copy those over before the first start.
+- **Firewall:** it finds devices through Windows' own mDNS service, so it needs no firewall rule.
+- **Start options:** `--background` (no window), `--demo`, `--data <folder>`, and `--only 192.168.1.20,192.168.1.21` to look at those addresses instead of scanning the whole network.
+
+To remove it, turn off *Start with Windows*, quit it, and delete the program and that folder.
+
+**Build it yourself:** `windows/build.sh` runs the tests and builds the .exe in Docker, on a Mac or Linux. The protocols, storage and polling are in `windows/Core`, the window in `windows/App`.
+
+## Run on a Mac
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # first time only
@@ -24,7 +44,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # first tim
 ## How devices are found (automatic)
 
 1. **mDNS:** stock Sonoff devices announce `_ewelink._tcp` on the LAN. Any that are heard are added.
-2. **Network scan:** every 5 minutes, and whenever the Mac changes network, the local /24 is scanned.
+2. **Network scan:** every 5 minutes, and whenever the computer changes network, the local /24 is scanned.
    - **Port 8081** = stock eWeLink firmware. Hosts that answer but haven't announced themselves appear under *Discovery & devices*.
    - **Port 80** = asked `Status 0`. Anything that answers like Tasmota is added. Tasmota devices are matched by MAC address, so a device that gets a new IP is updated, not duplicated.
 3. **eWeLink cloud (optional):** once you've connected your account, every metering device in it is added, along with its name and `devicekey`.

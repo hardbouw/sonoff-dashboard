@@ -8,6 +8,16 @@
   "copyrightYear": "2026",
   "changelog": [
     {
+      "version": "1.3.0",
+      "date": "December 2026",
+      "credit": "Hardus Bouwer",
+      "items": [
+        "A native Windows app: one file, with nothing to install and no Python needed",
+        "On Windows it keeps recording in the notification area, and can start with Windows",
+        "On Windows your eWeLink sign-in, device keys and Tasmota password are encrypted for your Windows account"
+      ]
+    },
+    {
       "version": "1.2.1",
       "date": "December 2026",
       "credit": "Hardus Bouwer",
@@ -35,7 +45,7 @@
     "summary": "Open-source libraries in this app",
     "groups": [
       {
-        "intro": "Its server is built on these open-source Python libraries, under the Apache License 2.0:",
+        "intro": "The Mac version's server is built on these open-source Python libraries, under the Apache License 2.0:",
         "libraries": [
           {"name": "aiohttp", "by": "aio-libs", "version": "3.14.5"},
           {"name": "yarl", "by": "aio-libs", "version": "1.25.1"},
@@ -69,10 +79,21 @@
         "links": [
           {"label": "Read the LGPL 2.1", "file": "licenses/lgpl-2.1.txt", "title": "GNU Lesser General Public License 2.1"}
         ]
+      },
+      {
+        "intro": "The Windows version uses none of these. It includes only this open-source software, under the MIT License:",
+        "libraries": [
+          {"name": ".NET and WPF", "by": "Microsoft and the .NET Foundation", "version": "10"}
+        ],
+        "links": [
+          {"label": "Read the .NET licence", "url": "https://github.com/dotnet/runtime/blob/main/LICENSE.TXT"},
+          {"label": "Read the notices for software inside .NET", "url": "https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT"}
+        ]
       }
     ]
   },
   "targets": [
-    {"platform": "web", "dir": "static/aboutkit"}
+    {"platform": "web", "dir": "static/aboutkit"},
+    {"platform": "wpf", "dir": "windows/App/AboutKit"}
   ]
 }

@@ -11,3 +11,8 @@ devices.json
 settings.json
 energy_history.json
 data/
+
+# Windows build output
+windows/build/
+bin/
+obj/

@@ -1,7 +1,7 @@
 {
   "name": "Sonoff Dashboard",
   "line": "Smart switch energy monitor",
-  "platforms": "Mac (in the browser)",
+  "platforms": "Windows, Mac (in the browser)",
   "about": "One local dashboard for your Sonoff smart switches: live power, current and voltage, peaks and surges, daily kWh, and on/off. Finds them on your network by itself, with stock eWeLink firmware or Tasmota.",
   "paid": false,
   "order": 60,

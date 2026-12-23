@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SonoffDashboard</RootNamespace>
+    <AssemblyName>SonoffDashboard</AssemblyName>
+    <Version>1.3.0</Version>
+    <Product>Sonoff Dashboard</Product>
+    <AssemblyTitle>Sonoff Dashboard</AssemblyTitle>
+    <Company>Hardus Bouwer</Company>
+    <Copyright>© 2026 Hardus Bouwer</Copyright>
+    <ApplicationIcon>SonoffDashboard.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <!-- WPF's ThemeMode (Windows 11 look, light and dark) is marked experimental. The manifest sets the DPI mode, which WPF needs there. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <!-- windows/build.sh test mode: lets the tests put a fake eWeLink cloud in place of the real one. -->
+    <DefineConstants Condition="'$(TestHooks)' == 'true'">$(DefineConstants);TESTHOOKS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Resource Include="SonoffDashboard.ico" />
+    <ProjectReference Include="../Core/Core.csproj" />
+  </ItemGroup>
+  <Import Project="AboutKit\AboutKit.props" />
+</Project>
