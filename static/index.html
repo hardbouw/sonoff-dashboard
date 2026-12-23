@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POWR2 Energy Monitor</title>
+<style>
+  /* ---------- theme tokens (Settings → Appearance can override any of these) ---------- */
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #16181d; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #2563eb; --power: #f59e0b; --current: #2563eb; --volt: #10b981;
+    --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+    --on: var(--ok); --bars: var(--accent);
+    --fs-base: 14px; --fs-title: 19px; --fs-device: 18px; --fs-hero: 40px; --fs-tile: 28px;
+    --grid-cols: repeat(auto-fit, minmax(min(100%, 560px), 1fr));
+    --compact-cols: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1115; --panel: #171a21; --text: #e8eaee; --muted: #9aa1ad; --line: #262b35;
+      --accent: #60a5fa; --power: #fbbf24; --current: #60a5fa; --volt: #34d399; --ok: #22c55e;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1115; --panel: #171a21; --text: #e8eaee; --muted: #9aa1ad; --line: #262b35;
+    --accent: #60a5fa; --power: #fbbf24; --current: #60a5fa; --volt: #34d399; --ok: #22c55e;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; font: var(--fs-base)/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  a { color: var(--accent); }
+
+  /* ---------- header: 3 columns keep the title truly centred ---------- */
+  header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: var(--fs-title); margin: 0; font-weight: 650; text-align: center; white-space: nowrap;
+              overflow: hidden; text-overflow: ellipsis; max-width: 50vw; }
+  header .left { display: flex; gap: 10px; align-items: center; justify-self: start; }
+  header .right { display: flex; gap: 8px; align-items: center; justify-self: end; flex-wrap: nowrap; white-space: nowrap; }
+  /* narrower windows: heading gets its own centred row, controls go on one row below */
+  @media (max-width: 1100px) {
+    header { grid-template-columns: auto 1fr; row-gap: 10px; }
+    header h1 { grid-column: 1 / -1; grid-row: 1; max-width: 100%; justify-self: center; }
+  }
+  @media (max-width: 520px) {
+    header { grid-template-columns: 1fr; justify-items: center; }
+    header .left, header .right { justify-self: center; flex-wrap: wrap; justify-content: center; }
+  }
+
+  main { padding: 18px 20px 40px; }
+
+  /* ---------- layouts ---------- */
+  .devgrid { display: grid; gap: 20px; grid-template-columns: var(--grid-cols); align-items: start; }
+  .devgrid.stacked { grid-template-columns: 1fr; }
+  .devgrid .devpanel { background: color-mix(in srgb, var(--panel) 45%, transparent); border: 1px solid var(--line);
+                       border-radius: 18px; padding: 16px; min-width: 0; }
+  .compactgrid { display: grid; gap: 14px; grid-template-columns: var(--compact-cols); }
+  @media (max-width: 760px) { .devgrid, .compactgrid { grid-template-columns: 1fr !important; } }
+
+  .devpanel h2 { font-size: var(--fs-device); margin: 0 0 4px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .devpanel .meta, .devpanel .section-title { justify-content: center; text-align: center; }
+  .devgrid .hero-row { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .devgrid .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg { font: inherit; font-size: 13px; border: 0; background: var(--panel); color: var(--muted); padding: 6px 11px; cursor: pointer; }
+  .seg + .seg { border-left: 1px solid var(--line); }
+  .seg.on { background: var(--accent); color: #fff; }
+
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; justify-content: center; }
+  .tab { border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 8px 12px;
+         border-radius: 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; font: inherit; }
+  .tab.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .dot.on { background: var(--ok); } .dot.err { background: var(--warn); }
+
+  /* ---------- tiles ---------- */
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .value { font-size: var(--fs-tile); font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 4px;
+                 overflow-wrap: anywhere; }
+  .tile .value small { font-size: max(12px, calc(var(--fs-tile) * .5)); color: var(--muted); font-weight: 500; margin-left: 3px; }
+  .tile .sub { color: var(--muted); font-size: 12px; margin-top: 2px; min-height: 17px; }
+  .tile.hero .value { font-size: var(--fs-hero); }
+  .tile.hero .value small { font-size: max(12px, calc(var(--fs-hero) * .35)); }
+  .hero-row { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 12px; }
+  .section-title { font-size: 13px; font-weight: 600; color: var(--muted); margin: 20px 0 8px; display: flex; align-items: center; gap: 10px; }
+
+  /* ---------- compact cards ---------- */
+  .ccard { text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .ccard h2 { font-size: var(--fs-device); margin: 0; display: flex; align-items: center; gap: 8px; justify-content: center; }
+  .ccard .big { font-size: var(--fs-hero); font-weight: 650; color: var(--power); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .ccard .big small { font-size: max(12px, calc(var(--fs-hero) * .35)); color: var(--muted); font-weight: 500; margin-left: 3px; }
+  .ccard .row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+  .ccard .row b { font-size: calc(var(--fs-tile) * .7); }
+  .ccard .sub { color: var(--muted); font-size: 12px; }
+
+  /* ---------- charts ---------- */
+  .chart-card { margin-top: 12px; }
+  .chart-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .legend { display: flex; gap: 12px; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  canvas { width: 100%; height: 260px; display: block; }
+  canvas.histchart { height: 200px; }
+
+  /* ---------- buttons, inputs ---------- */
+  button.btn, a.btn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+                      padding: 6px 12px; border-radius: 8px; cursor: pointer; display: inline-block; text-decoration: none; }
+  button.btn:hover, a.btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.small { padding: 3px 10px; font-size: 12px; }
+  input, select { font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line);
+                  background: var(--bg); color: var(--text); width: 100%; }
+  input[type=checkbox] { width: auto; accent-color: var(--accent); }
+  input[type=range] { padding: 0; accent-color: var(--accent); }
+  input[type=color] { padding: 2px; width: 44px; height: 32px; cursor: pointer; }
+
+  .meta { color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; margin: 6px 0 14px; }
+  .banner { border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent);
+            padding: 10px 14px; border-radius: 10px; margin-bottom: 12px; }
+  .empty { text-align: center; padding: 40px 16px; color: var(--muted); }
+  form.add { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  details summary { cursor: pointer; font-weight: 600; }
+
+  /* ---------- on/off control ---------- */
+  .controls { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px 0 4px; }
+  .switch { position: relative; width: 52px; height: 30px; border-radius: 99px; border: 0; cursor: pointer;
+            background: color-mix(in srgb, var(--muted) 45%, transparent); transition: background .15s; padding: 0; flex: none; }
+  .switch .knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+                  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
+  .switch.on { background: var(--on); }
+  .switch.on .knob { left: 25px; }
+  .switch:disabled { opacity: .45; cursor: not-allowed; }
+  .switch.busy { opacity: .6; cursor: progress; }
+  .state-label { font-weight: 650; min-width: 28px; }
+  .lockbtn { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px;
+             padding: 4px 9px; cursor: pointer; font-size: 13px; }
+  .lockbtn.locked { border-color: var(--warn); color: var(--warn); }
+
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+           padding: 10px 16px; border-radius: 10px; font-size: 13px; max-width: min(560px, calc(100vw - 32px));
+           box-shadow: 0 8px 30px rgba(0,0,0,.3); z-index: 10; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .toast.err { background: var(--bad); color: #fff; }
+
+  /* ---------- settings modal ---------- */
+  dialog { border: 1px solid var(--line); border-radius: 16px; padding: 0; background: var(--panel); color: var(--text);
+           width: min(760px, calc(100vw - 32px)); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog form { display: flex; flex-direction: column; max-height: min(86vh, 900px); }
+  .dlg-head { padding: 18px 22px 0; }
+  .dlg-head h3 { margin: 0 0 12px; font-size: 17px; text-align: center; }
+  .dlg-tabs { display: flex; gap: 4px; justify-content: center; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .dlg-tab { font: inherit; border: 0; background: none; color: var(--muted); padding: 8px 14px; cursor: pointer;
+             border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .dlg-tab.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .dlg-body { padding: 18px 22px; overflow: auto; flex: 1; }
+  .pane { display: none; } .pane.on { display: block; }
+  .field { margin-bottom: 14px; }
+  .field > label, .field .label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .unit { display: flex; align-items: center; gap: 8px; }
+  .unit input[type=number] { max-width: 140px; }
+  .unit input[type=range] { flex: 1; }
+  .unit output { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .group-title { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 10px;
+                 padding-top: 14px; border-top: 1px solid var(--line); }
+  .group-title:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+  .layout-opts { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .layout-opt { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: block; }
+  .layout-opt:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .layout-opt input { margin: 0 6px 0 0; }
+  .layout-opt .hint { margin-top: 4px; }
+  .color-rows { display: grid; gap: 8px 18px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .color-row { display: flex; align-items: center; gap: 8px; }
+  .color-row span { flex: 1; }
+  .color-row .is-default { font-size: 11px; color: var(--muted); }
+  .devfeat { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .devfeat-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .devfeat-head b { flex: 1; font-size: 15px; }
+  .feat-grid { display: grid; gap: 4px 16px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .feat-grid label { display: flex; gap: 8px; align-items: center; font-weight: 400; cursor: pointer; }
+  .devfeat.hidden-dev .feat-grid { opacity: .4; pointer-events: none; }
+  .dlg-actions { display: flex; gap: 8px; align-items: center; padding: 14px 22px; border-top: 1px solid var(--line); }
+  .dlg-actions .spacer { flex: 1; }
+  .form-error { color: var(--bad); font-size: 13px; padding: 0 22px; min-height: 0; }
+  .form-error:not(:empty) { padding-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="left"><span id="conn" class="pill">connecting…</span></div>
+  <h1 id="appTitle">⚡ POWR2 Energy Monitor</h1>
+  <div class="right">
+    <select id="layoutSelect" aria-label="Layout" title="Layout" style="width:auto"></select>
+    <button class="btn" id="scanBtn">Scan network</button>
+    <button class="btn" id="settingsBtn" title="Settings">⚙︎ Settings</button>
+    <button class="btn" id="aboutBtn" title="About this dashboard">ⓘ About</button>
+  </div>
+</header>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="settingsDlg">
+  <form id="settingsForm" method="dialog" novalidate>
+    <div class="dlg-head">
+      <h3>Settings</h3>
+      <div class="dlg-tabs" role="tablist">
+        <button type="button" class="dlg-tab on" data-pane="general">General</button>
+        <button type="button" class="dlg-tab" data-pane="layout">Layout</button>
+        <button type="button" class="dlg-tab" data-pane="appearance">Appearance</button>
+        <button type="button" class="dlg-tab" data-pane="devices">Devices</button>
+      </div>
+    </div>
+
+    <div class="dlg-body">
+      <!-- General -->
+      <section class="pane on" data-pane="general">
+        <div class="field">
+          <label for="s_title">Heading</label>
+          <input id="s_title" name="title" maxlength="60">
+          <div class="hint">Shown at the top of the page and in the browser tab.</div>
+        </div>
+        <div class="group-title">Refresh intervals</div>
+        <div class="field">
+          <label for="s_cloud">eWeLink cloud readings</label>
+          <div class="unit"><input id="s_cloud" name="cloud_poll_interval" type="number"><span>seconds</span></div>
+          <div class="hint" data-hint="cloud_poll_interval">Only used when a device isn't sending readings over your network.</div>
+        </div>
+        <div class="field">
+          <label for="s_tasmota">Tasmota readings</label>
+          <div class="unit"><input id="s_tasmota" name="tasmota_poll_interval" type="number"><span>seconds</span></div>
+          <div class="hint" data-hint="tasmota_poll_interval">How often Tasmota-flashed devices are read.</div>
+        </div>
+        <div class="field">
+          <label for="s_names">Device names from eWeLink</label>
+          <div class="unit"><input id="s_names" name="name_sync_interval" type="number"><span>seconds</span></div>
+          <div class="hint" data-hint="name_sync_interval">How quickly renames in the eWeLink app show up. “Scan network” also reloads them.</div>
+        </div>
+        <div class="field">
+          <label for="s_scan">Network scan for new devices</label>
+          <div class="unit"><input id="s_scan" name="network_scan_interval" type="number"><span>seconds</span></div>
+          <div class="hint" data-hint="network_scan_interval">Devices that announce themselves are still found instantly.</div>
+        </div>
+      </section>
+
+      <!-- Layout -->
+      <section class="pane" data-pane="layout">
+        <div class="group-title">Layout</div>
+        <div class="layout-opts" id="layoutOpts"></div>
+        <div class="field" style="margin-top:16px">
+          <label for="s_columns">Columns</label>
+          <select id="s_columns" name="columns" style="max-width:220px">
+            <option value="0">Automatic (as many as fit)</option>
+            <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option>
+          </select>
+          <div class="hint">Used by the Side by side and Compact layouts. On a phone everything stacks.</div>
+        </div>
+      </section>
+
+      <!-- Appearance -->
+      <section class="pane" data-pane="appearance">
+        <div class="group-title">Theme</div>
+        <div class="field">
+          <select name="theme" id="s_theme" style="max-width:220px">
+            <option value="auto">Follow system</option><option value="light">Light</option><option value="dark">Dark</option>
+          </select>
+        </div>
+        <div class="group-title">Font sizes</div>
+        <div id="fontRows"></div>
+        <div class="group-title">Colours</div>
+        <div class="hint" style="margin:-4px 0 10px">Pick a colour to override the theme. “Default” returns to the theme's colour (which changes with light/dark).</div>
+        <div class="color-rows" id="colorRows"></div>
+      </section>
+
+      <!-- Devices -->
+      <section class="pane" data-pane="devices">
+        <div class="hint" style="margin:0 0 12px">Choose what each device shows. Hidden devices keep recording energy history in the background.</div>
+        <div id="devFeatures"></div>
+      </section>
+    </div>
+
+    <div class="form-error" id="settingsError"></div>
+    <div class="dlg-actions">
+      <button class="btn" type="button" id="settingsDefaults" title="Reset the settings on this tab">Reset this tab</button>
+      <span class="spacer"></span>
+      <button class="btn" type="button" id="settingsCancel">Cancel</button>
+      <button class="btn primary" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<main>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+
+  <div class="card" style="margin-top:20px">
+    <details id="disco">
+      <summary>Discovery &amp; devices</summary>
+      <div class="meta" id="discoMeta"></div>
+      <div id="candidates"></div>
+      <p style="color:var(--muted);margin:10px 0 0">Devices are added automatically when found on your network (stock eWeLink or Tasmota firmware) or in your eWeLink account. To add one by hand: for <b>Tasmota</b>, enter just its IP; for <b>stock eWeLink</b>, enter its Device ID (eWeLink app → device → settings), and optionally its IP and devicekey.</p>
+      <form class="add" id="addForm">
+        <input name="id" placeholder="eWeLink Device ID (blank for Tasmota)">
+        <input name="name" placeholder="Name (optional)">
+        <input name="ip" placeholder="IP (optional)">
+        <input name="devicekey" placeholder="devicekey (optional)">
+        <button class="btn primary" type="submit">Add device</button>
+      </form>
+    </details>
+  </div>
+</main>
+
+<script src="/static/aboutkit/aboutkit.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+
+let devices = [], selected = store.get("powr2.sel");
+const hist = {};             // id -> [[t, p, v, i], ...]
+const daily = {};            // id -> [{date, kwh, hours}, ...] (last 30 days)
+const busy = {};             // id -> true while an on/off command is in flight
+const HIST_SEC = 15 * 60;
+
+// ---- settings state: `saved` is what the server has, `draft` is what the modal is previewing
+let info = null;             // /api/settings response (defaults, limits, choices)
+let saved = null, draft = null;
+const S = () => draft || saved || {};
+
+const LAYOUTS = [
+  ["side", "Side by side", "Full panels next to each other."],
+  ["stacked", "Stacked", "Full panels, one under the other, full width."],
+  ["tabs", "One at a time", "Pick a device from the tabs."],
+  ["compact", "Compact", "Small summary cards — good for many devices."],
+];
+const FONTS = [
+  ["font_base", "Body text"], ["font_title", "Page heading"], ["font_device", "Device names"],
+  ["font_hero", "Big live numbers"], ["font_tile", "Tile numbers"],
+];
+const COLORS = [
+  ["accent", "Accent (buttons, highlights)", "--accent"], ["power", "Power", "--power"],
+  ["current", "Current", "--current"], ["voltage", "Voltage", "--volt"],
+  ["on", "Switch “on”", "--on"], ["chart_bars", "Daily energy bars", "--bars"],
+  ["background", "Page background", "--bg"], ["card", "Cards", "--panel"],
+  ["text", "Text", "--text"], ["muted", "Secondary text", "--muted"],
+];
+const FEATURES = [
+  ["controls", "On/off switch & lock"], ["info", "Info line (ID, IP, last update)"],
+  ["live", "Live power, current & voltage"], ["peak_power", "Peak power"],
+  ["peak_current", "Peak current"], ["surge", "Surge current"], ["power_factor", "Power factor"],
+  ["today", "Today (kWh)"], ["since_reset", "Since reset (kWh)"], ["apparent", "Apparent power"],
+  ["reactive", "Reactive power (Tasmota)"], ["device_meter", "Device energy meter (Tasmota)"],
+  ["chart_live", "15-minute chart"], ["chart_daily", "Daily energy chart"],
+];
+const feat = (d, k) => ((S().device_features || {})[d.id] || {})[k] !== false;
+const visibleDevices = () => devices.filter(d => feat(d, "visible"));
+
+// ---- formatting helpers
+const fmt = (v, d = 1) => v == null || isNaN(v) ? "—" : Number(v).toFixed(d);
+const ago = t => {
+  if (!t) return "never";
+  const s = Math.round(Date.now() / 1000 - t);
+  return s < 2 ? "just now" : s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+};
+const clock = t => t ? new Date(t * 1000).toLocaleTimeString() : "";
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function pushHistory(d) {
+  if (d.last_update == null) return;
+  const h = hist[d.id] || (hist[d.id] = []);
+  if (h.length && h[h.length - 1][0] >= d.last_update) return;
+  h.push([d.last_update, d.power, d.voltage, d.current]);
+  const cut = Date.now() / 1000 - HIST_SEC;
+  while (h.length && h[0][0] < cut) h.shift();
+}
+
+// =====================================================================================
+// Appearance
+// =====================================================================================
+function applyAppearance(s) {
+  const root = document.documentElement;
+  if (s.theme === "light" || s.theme === "dark") root.dataset.theme = s.theme; else delete root.dataset.theme;
+  for (const [k] of FONTS) if (s[k]) root.style.setProperty("--fs-" + k.slice(5), s[k] + "px");
+  for (const [k, , v] of COLORS) {
+    const c = (s.colors || {})[k];
+    c ? root.style.setProperty(v, c) : root.style.removeProperty(v);
+  }
+  const cols = Number(s.columns) || 0;
+  root.style.setProperty("--grid-cols", cols ? `repeat(${cols}, minmax(0, 1fr))` : "repeat(auto-fit, minmax(min(100%, 560px), 1fr))");
+  root.style.setProperty("--compact-cols", cols ? `repeat(${cols}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 260px), 1fr))");
+  $("#appTitle").textContent = "⚡ " + (s.title || "POWR2 Energy Monitor");
+  document.title = s.title || "POWR2 Energy Monitor";
+}
+
+// =====================================================================================
+// Rendering
+// =====================================================================================
+function renderHeaderLayout() {
+  const sel = $("#layoutSelect"), cur = S().layout || "side";
+  if (!sel.options.length) {
+    sel.innerHTML = LAYOUTS.map(([k, label]) => `<option value="${k}">▦ ${label}</option>`).join("");
+    sel.onchange = () => saveSettings({ layout: sel.value }, true);
+  }
+  if (document.activeElement !== sel) sel.value = cur;
+}
+
+function renderTabs(list) {
+  const show = S().layout === "tabs" && list.length > 1;
+  $("#tabs").style.display = show ? "" : "none";
+  if (!show) return;
+  $("#tabs").innerHTML = list.map(d => `
+    <button class="tab ${d.id === selected ? "active" : ""}" data-id="${escapeHtml(d.id)}">
+      <span class="dot ${d.online ? "on" : d.last_error ? "err" : ""}"></span>${escapeHtml(d.name)}
+      <span style="color:var(--muted)">${d.power != null ? fmt(d.power, 0) + " W" : ""}</span>
+    </button>`).join("");
+  $("#tabs").querySelectorAll(".tab").forEach(b => b.onclick = () => { selected = b.dataset.id; store.set("powr2.sel", selected); render(); });
+}
+
+function tile(label, value, unit, sub = "", hero = false, color = "") {
+  return `<div class="card tile ${hero ? "hero" : ""}">
+    <div class="label">${label}</div>
+    <div class="value" ${color ? `style="color:${color}"` : ""}>${value}<small>${unit}</small></div>
+    <div class="sub">${sub}</div></div>`;
+}
+
+function banner(d) {
+  const needsCloud = d.kind !== "tasmota" && d.encrypted && !d.has_key;
+  return d.last_error ? `<div class="banner">${escapeHtml(d.last_error)}${needsCloud ? cloudAction() : ""}</div>` : "";
+}
+
+function metaLine(d) {
+  return `<div class="meta">
+      ${d.source ? `<span class="pill">${d.source.toUpperCase()}</span>` : ""}
+      <span>ID ${escapeHtml(d.id)}</span>
+      ${d.ip ? `<span>IP ${escapeHtml(d.ip)}</span>` : ""}
+      <span>Updated ${ago(d.last_update)}</span>
+      <span>${d.encrypted ? (d.has_key ? "LAN key ✓" : "LAN key missing") : ""}</span>
+    </div>`;
+}
+
+function panel(d, withTitle) {
+  const f = k => feat(d, k);
+  const stats = [
+    f("peak_power") && tile("Peak power", fmt(d.peak_power, 1), "W", d.peak_power_t ? "at " + clock(d.peak_power_t) : ""),
+    f("peak_current") && tile("Peak current", fmt(d.peak_current, 2), "A", d.peak_current_t ? "at " + clock(d.peak_current_t) : ""),
+    f("surge") && tile("Surge current", d.surge_current != null ? "+" + fmt(d.surge_current, 2) : "—", "A", d.surge_current_t ? "biggest jump, at " + clock(d.surge_current_t) : "biggest jump between readings"),
+    f("power_factor") && tile("Power factor", fmt(d.power_factor, 2), "", "real ÷ apparent power"),
+    f("today") && tile("Today", fmt(d.today_kwh, 3), "kWh", d.today_hours ? `${fmt(d.today_hours, 1)} h recorded today` : "no readings recorded today yet"),
+    f("since_reset") && tile("Since reset", fmt(d.energy_kwh, 3), "kWh", "since " + clock(d.stats_since)),
+    f("apparent") && tile("Apparent power", fmt(d.apparent_power, 0), "VA", d.kind === "tasmota" ? "reported by device" : "voltage × current"),
+    f("reactive") && d.reactive_power != null && tile("Reactive power", fmt(d.reactive_power, 0), "var", "reported by device"),
+  ].filter(Boolean);
+  const resettable = f("peak_power") || f("peak_current") || f("surge") || f("since_reset");
+  return `
+  <section class="devpanel">
+    ${withTitle ? `<h2><span class="dot ${d.online ? "on" : d.last_error ? "err" : ""}"></span>${escapeHtml(d.name)}</h2>` : ""}
+    ${f("controls") ? controls(d) : ""}
+    ${banner(d)}
+    ${f("info") ? metaLine(d) : ""}
+    ${f("live") ? `<div class="hero-row">
+      ${tile("Live power", fmt(d.power, 1), "W", d.apparent_power != null ? `${fmt(d.apparent_power, 0)} VA apparent` : "", true, "var(--power)")}
+      ${tile("Current", fmt(d.current, 2), "A", "", true, "var(--current)")}
+      ${tile("Voltage", fmt(d.voltage, 1), "V", d.min_voltage != null ? `min ${fmt(d.min_voltage)} · max ${fmt(d.max_voltage)}` : "", true, "var(--volt)")}
+    </div>` : ""}
+    ${stats.length ? `<div class="section-title">Since ${clock(d.stats_since)} (${d.samples} readings)
+      ${resettable ? `<button class="btn small" data-reset="${escapeHtml(d.id)}">Reset peaks</button>` : ""}</div>
+    <div class="grid">${stats.join("")}</div>` : ""}
+    ${f("device_meter") && d.energy_total != null ? `
+    <div class="section-title">Device energy meter</div>
+    <div class="grid">
+      ${tile("Today", fmt(d.energy_today, 3), "kWh")}
+      ${tile("Yesterday", fmt(d.energy_yesterday, 3), "kWh")}
+      ${tile("Total", fmt(d.energy_total, 2), "kWh", "stored on the device")}
+    </div>` : ""}
+    ${f("chart_live") ? `<div class="card chart-card">
+      <div class="chart-head">
+        <b>Last 15 minutes</b>
+        <div class="legend"><span><i style="background:var(--power)"></i>Power (W)</span>
+          <span><i style="background:var(--current)"></i>Current (A)</span></div>
+      </div>
+      <canvas data-chart="${escapeHtml(d.id)}"></canvas>
+    </div>` : ""}
+    ${f("chart_daily") ? `<div class="card chart-card">
+      <div class="chart-head">
+        <b>Daily energy — last 30 days</b>
+        <span class="legend">${dailySummary(d.id)}</span>
+      </div>
+      <canvas class="histchart" data-hist="${escapeHtml(d.id)}"></canvas>
+      <div class="hint">Recorded by this dashboard while it's running, plus any history imported from the eWeLink app. Faded bars = part of that day wasn't recorded. Hover a bar for details.
+        <label class="linkish" style="cursor:pointer;text-decoration:underline">Import eWeLink app CSV…<input type="file" accept=".csv,text/csv" data-import="${escapeHtml(d.id)}" hidden></label></div>
+    </div>` : ""}
+  </section>`;
+}
+
+function compactCard(d) {
+  const f = k => feat(d, k);
+  return `<section class="card ccard">
+    <h2><span class="dot ${d.online ? "on" : d.last_error ? "err" : ""}"></span>${escapeHtml(d.name)}</h2>
+    ${f("controls") ? controls(d) : ""}
+    ${f("live") ? `<div class="big">${fmt(d.power, 1)}<small>W</small></div>
+      <div class="row"><span><b style="color:var(--current)">${fmt(d.current, 2)}</b> A</span>
+        <span><b style="color:var(--volt)">${fmt(d.voltage, 1)}</b> V</span>
+        ${f("power_factor") && d.power_factor != null ? `<span>PF <b>${fmt(d.power_factor, 2)}</b></span>` : ""}</div>` : ""}
+    ${f("today") ? `<div class="sub">Today <b style="color:var(--text)">${fmt(d.today_kwh, 3)} kWh</b></div>` : ""}
+    ${f("peak_power") && d.peak_power != null ? `<div class="sub">Peak ${fmt(d.peak_power, 0)} W at ${clock(d.peak_power_t)}</div>` : ""}
+    ${d.last_error ? `<div class="sub" style="color:var(--warn)">${escapeHtml(d.last_error)}</div>` : ""}
+    ${f("info") ? `<div class="sub">${d.source ? d.source.toUpperCase() + " · " : ""}updated ${ago(d.last_update)}</div>` : ""}
+  </section>`;
+}
+
+function render() {
+  renderHeaderLayout();
+  const list = visibleDevices();
+  renderTabs(list);
+  if (!devices.length || !list.length) {
+    $("#view").innerHTML = `<div class="card empty">
+      <div style="font-size:16px;color:var(--text);margin-bottom:6px">${devices.length ? "All devices are hidden" : "No devices yet"}</div>
+      ${devices.length ? "Turn devices back on in Settings → Devices."
+        : "Searching your network for Sonoff (eWeLink or Tasmota) devices… Make sure the POWR2 is powered and on the same Wi‑Fi, or add it by IP under “Discovery &amp; devices”."}</div>`;
+    return;
+  }
+  const layout = S().layout || "side";
+  if (layout === "compact") {
+    $("#view").innerHTML = `<div class="compactgrid">${list.map(compactCard).join("")}</div>`;
+  } else if (layout === "tabs" || list.length === 1) {
+    if (!list.find(d => d.id === selected)) selected = list[0].id;
+    $("#view").innerHTML = panel(list.find(x => x.id === selected), list.length === 1);
+  } else {
+    $("#view").innerHTML = `<div class="devgrid ${layout === "stacked" ? "stacked" : ""}">${list.map(d => panel(d, true)).join("")}</div>`;
+  }
+  $("#view").querySelectorAll("[data-switch]").forEach(b => b.onclick = () => toggleSwitch(b.dataset.switch, b.dataset.to));
+  $("#view").querySelectorAll("[data-lock]").forEach(b => b.onclick = () => toggleLock(b.dataset.lock, b.dataset.lockTo === "true"));
+  $("#view").querySelectorAll("[data-reset]").forEach(b => b.onclick = async () => {
+    await api(`/api/devices/${encodeURIComponent(b.dataset.reset)}/reset`, { method: "POST" });
+    hist[b.dataset.reset] = [];
+  });
+  drawCharts();
+}
+
+function drawCharts() {
+  document.querySelectorAll("canvas[data-chart]").forEach(c => drawChart(c, hist[c.dataset.chart] || []));
+  document.querySelectorAll("canvas[data-hist]").forEach(c => drawDaily(c, daily[c.dataset.hist] || []));
+}
+
+// =====================================================================================
+// On/off control
+// =====================================================================================
+function controls(d) {
+  const on = d.switch === "on", known = d.switch === "on" || d.switch === "off";
+  const disabled = d.locked || !known || busy[d.id];
+  const why = d.locked ? "Locked — unlock to switch" : !known ? "State unknown yet" : on ? "Turn off" : "Turn on";
+  return `<div class="controls">
+    <button class="switch ${on ? "on" : ""} ${busy[d.id] ? "busy" : ""}" role="switch" aria-checked="${on}"
+      aria-label="${escapeHtml(d.name)} power" title="${why}" data-switch="${escapeHtml(d.id)}" data-to="${on ? "off" : "on"}"
+      ${disabled ? "disabled" : ""}><span class="knob"></span></button>
+    <span class="state-label">${busy[d.id] ? "…" : known ? (on ? "On" : "Off") : "—"}</span>
+    <button class="lockbtn ${d.locked ? "locked" : ""}" data-lock="${escapeHtml(d.id)}" data-lock-to="${!d.locked}"
+      title="${d.locked ? "Unlock to allow switching" : "Lock to prevent switching by accident"}">${d.locked ? "🔒 Locked" : "🔓 Lock"}</button>
+  </div>`;
+}
+
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $("#toast");
+  t.textContent = msg; t.className = "toast show" + (err ? " err" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "toast" + (err ? " err" : ""), err ? 6000 : 2500);
+}
+
+async function toggleSwitch(id, to) {
+  const d = devices.find(x => x.id === id); if (!d || busy[id]) return;
+  if (to === "off" && !confirm(`Turn off “${d.name}”?\n\nWhatever is plugged into it will lose power.`)) return;
+  busy[id] = true; render();
+  try {
+    const r = await api(`/api/devices/${encodeURIComponent(id)}/switch`, { method: "POST", body: JSON.stringify({ state: to }) });
+    Object.assign(d, r.device);
+    toast(`${d.name} switched ${to} (${r.via === "lan" ? "over your network" : r.via === "cloud" ? "via eWeLink" : "via Tasmota"})`);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    delete busy[id]; render();
+  }
+}
+
+async function toggleLock(id, lock) {
+  try {
+    const r = await api(`/api/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ locked: lock }) });
+    const d = devices.find(x => x.id === id); if (d) Object.assign(d, r);
+    render();
+  } catch (e) { toast(e.message, true); }
+}
+
+// =====================================================================================
+// Charts
+// =====================================================================================
+document.addEventListener("change", async e => {
+  const inp = e.target.closest("input[data-import]");
+  if (!inp || !inp.files.length) return;
+  const id = inp.dataset.import, name = (devices.find(x => x.id === id) || {}).name || id;
+  try {
+    const text = await inp.files[0].text();
+    const r = await api(`/api/devices/${encodeURIComponent(id)}/energy/import`, { method: "POST", body: text });
+    toast(`Imported ${r.imported} day(s) for ${name} (${r.first} to ${r.last}, ${fmt(r.kwh, 2)} kWh)`);
+    await loadDaily();
+  } catch (err) { toast("Import failed: " + err.message, true); }
+  inp.value = "";
+});
+
+async function loadDaily() {
+  await Promise.all(devices.map(async d => {
+    try { daily[d.id] = await api(`/api/devices/${encodeURIComponent(d.id)}/energy?days=30`); } catch (e) {}
+  }));
+  drawCharts();
+}
+
+function dailySummary(id) {
+  const rows = (daily[id] || []).filter(r => r.kwh != null);
+  if (!rows.length) return "no history yet";
+  const total = rows.reduce((a, r) => a + r.kwh, 0);
+  const full = rows.filter(r => r.hours >= 23);
+  const avg = full.length ? full.reduce((a, r) => a + r.kwh, 0) / full.length : null;
+  return `${fmt(total, 2)} kWh recorded over ${rows.length} day${rows.length > 1 ? "s" : ""}` +
+         (avg != null ? ` · ${fmt(avg, 2)} kWh/day on fully recorded days` : "");
+}
+
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function drawDaily(c, rows) {
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const pad = { l: 44, r: 10, t: 16, b: 22 };
+  const n = rows.length || 30, slot = (W - pad.l - pad.r) / n, bw = Math.max(2, slot * 0.7);
+  const max = Math.max(0.1, ...rows.map(r => r.kwh || 0)) * 1.15;
+  const y = v => H - pad.b - v / max * (H - pad.t - pad.b);
+  g.font = "11px -apple-system, sans-serif"; g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const v = max * k / 4, yy = y(v);
+    g.strokeStyle = cssVar("--line"); g.beginPath(); g.moveTo(pad.l, yy); g.lineTo(W - pad.r, yy); g.stroke();
+    g.fillStyle = cssVar("--muted"); g.textAlign = "right"; g.fillText(v.toFixed(max < 2 ? 2 : 1), pad.l - 6, yy + 4);
+  }
+  g.textAlign = "center";
+  rows.forEach((r, i) => {
+    const x = pad.l + i * slot + (slot - bw) / 2;
+    if (i % 5 === (n - 1) % 5) {
+      g.fillStyle = cssVar("--muted");
+      g.fillText(i === n - 1 ? "today" : new Date(r.date + "T00:00").getDate(), x + bw / 2, H - 6);
+    }
+    if (r.kwh == null) return;
+    g.globalAlpha = r.hours >= 23 ? 1 : 0.4;
+    g.fillStyle = cssVar("--bars");
+    const top = y(r.kwh);
+    g.fillRect(x, top, bw, H - pad.b - top);
+    g.globalAlpha = 1;
+  });
+  if (!rows.some(r => r.kwh != null)) { g.fillStyle = cssVar("--muted"); g.fillText("history starts recording now…", W / 2, H / 2); }
+  c.onmousemove = e => {
+    const i = Math.floor((e.offsetX - pad.l) / slot), r = rows[i];
+    c.title = r ? `${new Date(r.date + "T00:00").toDateString()}: ${r.kwh == null ? "nothing recorded"
+      : r.source === "eWeLink app" ? fmt(r.kwh, 3) + " kWh (from the eWeLink app)"
+      : fmt(r.kwh, 3) + " kWh (" + fmt(r.hours, 1) + " h of 24 recorded)"}` : "";
+  };
+}
+
+function drawChart(c, h) {
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const pad = { l: 48, r: 48, t: 10, b: 22 };
+  const t1 = Date.now() / 1000, t0 = t1 - HIST_SEC;
+  const x = t => pad.l + (t - t0) / (t1 - t0) * (W - pad.l - pad.r);
+  const maxP = Math.max(10, ...h.map(r => r[1] ?? 0)) * 1.1;
+  const maxI = Math.max(0.1, ...h.map(r => r[3] ?? 0)) * 1.1;
+  const yP = v => H - pad.b - v / maxP * (H - pad.t - pad.b);
+  const yI = v => H - pad.b - v / maxI * (H - pad.t - pad.b);
+  g.font = "11px -apple-system, sans-serif"; g.strokeStyle = cssVar("--line"); g.fillStyle = cssVar("--muted"); g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const y = pad.t + k * (H - pad.t - pad.b) / 4;
+    g.beginPath(); g.moveTo(pad.l, y); g.lineTo(W - pad.r, y); g.stroke();
+    g.textAlign = "right"; g.fillText(Math.round(maxP * (1 - k / 4)), pad.l - 6, y + 4);
+    g.textAlign = "left"; g.fillText((maxI * (1 - k / 4)).toFixed(maxI < 2 ? 2 : 1), W - pad.r + 6, y + 4);
+  }
+  g.textAlign = "center";
+  for (let m = 15; m >= 0; m -= 5) g.fillText(m ? `-${m}m` : "now", x(t1 - m * 60), H - 6);
+  if (h.length < 2) { g.fillText("waiting for readings…", W / 2, H / 2); return; }
+  const line = (idx, y, color) => {
+    g.strokeStyle = color; g.lineWidth = 2; g.beginPath(); let started = false;
+    for (const r of h) { if (r[idx] == null) continue; const px = x(r[0]), py = y(r[idx]);
+      started ? g.lineTo(px, py) : g.moveTo(px, py); started = true; }
+    g.stroke();
+  };
+  line(1, yP, cssVar("--power"));
+  line(3, yI, cssVar("--current"));
+}
+
+// =====================================================================================
+// Discovery / status
+// =====================================================================================
+let status = {};
+function cloudAction() {
+  if (status.cloud_signed_in) return `<div style="margin-top:6px;color:var(--muted)">eWeLink connected — fetching the device key…</div>`;
+  if (status.cloud_enabled) return `<div style="margin-top:8px"><a class="btn primary" href="/oauth/login">Connect eWeLink account</a></div>`;
+  return `<div style="margin-top:6px;color:var(--muted)">First add your eWeLink app's APPID and APP SECRET to <code>config.json</code> and restart the dashboard (see README).</div>`;
+}
+
+async function refreshStatus() {
+  try {
+    const s = status = await api("/api/status");
+    $("#discoMeta").innerHTML = `
+      <span>This computer: ${s.local_ip}</span>
+      <span>mDNS announcements: ${s.mdns_seen}</span>
+      <span>Port scan: ${s.scanning ? "scanning…" : s.last_scan ? "last " + ago(s.last_scan) : "pending"}</span>
+      <span>eWeLink cloud: ${escapeHtml(s.cloud)}
+        ${s.cloud_enabled ? (s.cloud_signed_in
+          ? ` · <a href="#" id="logoutLink">disconnect</a>`
+          : ` · <a href="/oauth/login">connect</a>`) : ""}</span>`;
+    const lo = $("#logoutLink");
+    if (lo) lo.onclick = async e => { e.preventDefault(); await api("/oauth/logout", { method: "POST" }); refreshStatus(); };
+    $("#scanBtn").textContent = s.scanning ? "Scanning…" : "Scan network";
+    $("#candidates").innerHTML = s.candidates.length ? `<table><tr><th>Unidentified eWeLink host</th><th></th></tr>
+      ${s.candidates.map(c => `<tr><td>${c.ip}:${c.port}</td><td style="color:var(--muted)">Port 8081 open — waiting for mDNS ID, or add it below with its Device ID</td></tr>`).join("")}</table>` : "";
+  } catch (e) {}
+}
+
+function connect() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { $("#conn").textContent = "live"; $("#conn").style.color = "var(--ok)"; };
+  es.onerror = () => { $("#conn").textContent = "reconnecting…"; $("#conn").style.color = "var(--warn)"; };
+  es.onmessage = ev => {
+    const before = devices.length;
+    devices = JSON.parse(ev.data);
+    devices.forEach(pushHistory);
+    if (devices.length !== before && $("#settingsDlg").open) buildDeviceFeatures();
+    render();
+  };
+}
+
+$("#scanBtn").onclick = async () => { await api("/api/discover", { method: "POST" }); $("#disco").open = true; refreshStatus(); };
+$("#addForm").onsubmit = async e => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  try { const d = await api("/api/devices", { method: "POST", body: JSON.stringify(body) }); e.target.reset(); selected = d.id; }
+  catch (err) { toast(err.message, true); }
+};
+window.addEventListener("resize", drawCharts);
+
+// =====================================================================================
+// Settings modal
+// =====================================================================================
+const clone = o => JSON.parse(JSON.stringify(o));
+const form = $("#settingsForm");
+let activePane = "general", savedOk = false;
+
+async function loadSettings() {
+  info = await api("/api/settings");
+  saved = info.values;
+  applyAppearance(saved);
+  render();
+}
+
+async function saveSettings(patch, quiet = false) {
+  try {
+    info = await api("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
+    saved = info.values;
+    if (draft) Object.assign(draft, clone(patch));
+    applyAppearance(S()); render();
+    return true;
+  } catch (e) {
+    if (quiet) toast(e.message, true); else $("#settingsError").textContent = e.message;
+    return false;
+  }
+}
+
+function showPane(name) {
+  activePane = name;
+  form.querySelectorAll(".dlg-tab").forEach(t => t.classList.toggle("on", t.dataset.pane === name));
+  form.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.dataset.pane === name));
+}
+form.querySelectorAll(".dlg-tab").forEach(t => t.onclick = () => showPane(t.dataset.pane));
+
+function buildStaticControls() {
+  // interval hints with defaults/limits
+  for (const k of ["cloud_poll_interval", "tasmota_poll_interval", "name_sync_interval", "network_scan_interval"]) {
+    const [lo, hi] = info.limits[k], el = form.elements[k];
+    el.min = lo; el.max = hi; el.step = 1;
+    const hint = form.querySelector(`[data-hint="${k}"]`);
+    if (!hint.dataset.base) hint.dataset.base = hint.textContent;
+    hint.textContent = `${hint.dataset.base} Default ${info.defaults[k]} s (${lo}–${hi}).`;
+  }
+  $("#layoutOpts").innerHTML = LAYOUTS.map(([k, label, desc]) => `
+    <label class="layout-opt"><input type="radio" name="layout" value="${k}"><b>${label}</b><div class="hint">${desc}</div></label>`).join("");
+  $("#fontRows").innerHTML = FONTS.map(([k, label]) => {
+    const [lo, hi] = info.limits[k];
+    return `<div class="field"><label for="f_${k}">${label}</label>
+      <div class="unit"><input type="range" id="f_${k}" name="${k}" min="${lo}" max="${hi}" step="1">
+      <output id="o_${k}"></output></div></div>`;
+  }).join("");
+  $("#colorRows").innerHTML = COLORS.map(([k, label]) => `
+    <div class="color-row"><input type="color" id="c_${k}" data-color="${k}" aria-label="${label}">
+      <span>${label} <span class="is-default" id="d_${k}"></span></span>
+      <button type="button" class="btn small" data-color-reset="${k}">Default</button></div>`).join("");
+  form.querySelectorAll("[data-color]").forEach(el => el.oninput = () => {
+    draft.colors = { ...(draft.colors || {}), [el.dataset.color]: el.value };
+    preview(); fillColors();
+  });
+  form.querySelectorAll("[data-color-reset]").forEach(b => b.onclick = () => {
+    const c = { ...(draft.colors || {}) }; delete c[b.dataset.colorReset]; draft.colors = c;
+    preview(); fillColors();
+  });
+}
+
+function fillColors() {
+  for (const [k, , v] of COLORS) {
+    const custom = (draft.colors || {})[k];
+    const el = $("#c_" + k);
+    el.value = custom || toHex(cssVar(v));
+    $("#d_" + k).textContent = custom ? "" : "(default)";
+  }
+}
+
+function toHex(c) {   // computed CSS colour -> #rrggbb for <input type=color>
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  const cv = document.createElement("canvas").getContext("2d"); cv.fillStyle = c; return cv.fillStyle;
+}
+
+function fillForm() {
+  const s = draft;
+  for (const k of ["title", "cloud_poll_interval", "tasmota_poll_interval", "name_sync_interval", "network_scan_interval", "columns", "theme"])
+    form.elements[k].value = s[k];
+  form.querySelectorAll('input[name="layout"]').forEach(r => r.checked = r.value === s.layout);
+  for (const [k] of FONTS) { form.elements[k].value = s[k]; $("#o_" + k).textContent = s[k] + " px"; }
+  fillColors();
+  buildDeviceFeatures();
+}
+
+function buildDeviceFeatures() {
+  const df = draft.device_features || {};
+  if (!devices.length) { $("#devFeatures").innerHTML = `<div class="hint">No devices found yet.</div>`; return; }
+  $("#devFeatures").innerHTML = devices.map(d => {
+    const fs = df[d.id] || {}, on = k => fs[k] !== false;
+    return `<div class="devfeat ${on("visible") ? "" : "hidden-dev"}" data-dev="${escapeHtml(d.id)}">
+      <div class="devfeat-head">
+        <b>${escapeHtml(d.name)}</b>
+        <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" data-feat="visible" ${on("visible") ? "checked" : ""}> Show this device</label>
+        <button type="button" class="btn small" data-all="1">All on</button>
+        <button type="button" class="btn small" data-all="0">All off</button>
+      </div>
+      <div class="feat-grid">${FEATURES.map(([k, label]) =>
+        `<label><input type="checkbox" data-feat="${k}" ${on(k) ? "checked" : ""}> ${label}</label>`).join("")}</div>
+    </div>`;
+  }).join("");
+  $("#devFeatures").querySelectorAll(".devfeat").forEach(box => {
+    const id = box.dataset.dev;
+    const set = (k, v) => {
+      const df = clone(draft.device_features || {});
+      df[id] = { ...(df[id] || {}), [k]: v };
+      draft.device_features = df;
+    };
+    box.querySelectorAll("[data-feat]").forEach(cb => cb.onchange = () => {
+      set(cb.dataset.feat, cb.checked);
+      if (cb.dataset.feat === "visible") box.classList.toggle("hidden-dev", !cb.checked);
+      preview();
+    });
+    box.querySelectorAll("[data-all]").forEach(b => b.onclick = () => {
+      const v = b.dataset.all === "1";
+      FEATURES.forEach(([k]) => set(k, v));
+      box.querySelectorAll('.feat-grid [data-feat]').forEach(cb => cb.checked = v);
+      preview();
+    });
+  });
+}
+
+function preview() { applyAppearance(draft); render(); }
+
+// any simple field change -> update draft and preview live
+form.addEventListener("input", e => {
+  const el = e.target; if (!draft || !el.name || el.dataset.color !== undefined || el.dataset.feat) return;
+  if (el.type === "radio" && !el.checked) return;
+  draft[el.name] = el.type === "range" || el.type === "number" || el.name === "columns" ? Number(el.value) : el.value;
+  if (el.type === "range") $("#o_" + el.name).textContent = el.value + " px";
+  preview();
+  if (el.name === "theme") fillColors();   // default colours differ per theme
+});
+
+// About: the shared page from AboutKit (static/aboutkit/, don't edit it there). This dashboard's
+// changelog and licences are in about-page.json; keep APP_VERSION in step with its newest changelog entry.
+const APP_VERSION = "1.2.1";
+let aboutOpen = false;
+$("#aboutBtn").onclick = async () => {
+  if (aboutOpen || !window.AboutKit) return;
+  aboutOpen = true;
+  const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  try {
+    // The current theme (light, dark or the Settings → Appearance colours).
+    await AboutKit.open({ version: APP_VERSION, theme: { background: v("--bg"), text: v("--text"), accent: v("--accent") },
+                          onClose: () => { aboutOpen = false; } });
+  } catch (e) { aboutOpen = false; console.error(e); }
+};
+
+$("#settingsBtn").onclick = async () => {
+  try { await loadSettings(); } catch (e) { toast("Couldn't load settings: " + e.message, true); return; }
+  draft = clone(saved); savedOk = false;
+  if (!$("#layoutOpts").children.length) buildStaticControls();
+  $("#settingsError").textContent = "";
+  showPane(activePane);
+  $("#settingsDlg").showModal();
+  fillForm();
+};
+
+function closeDialog() { $("#settingsDlg").close(); }
+$("#settingsCancel").onclick = closeDialog;
+$("#settingsDlg").addEventListener("close", () => {
+  if (!savedOk) { draft = null; applyAppearance(saved); render(); }   // cancelled: drop the preview
+  draft = null;
+});
+
+const PANE_KEYS = {
+  general: ["title", "cloud_poll_interval", "tasmota_poll_interval", "name_sync_interval", "network_scan_interval"],
+  layout: ["layout", "columns"],
+  appearance: ["theme", "font_base", "font_title", "font_device", "font_hero", "font_tile", "colors"],
+  devices: ["device_features"],
+};
+$("#settingsDefaults").onclick = () => {
+  for (const k of PANE_KEYS[activePane]) draft[k] = clone(info.defaults[k]);
+  preview(); fillForm();
+};
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  $("#settingsError").textContent = "";
+  const ok = await saveSettings(clone(draft));
+  if (ok) { savedOk = true; closeDialog(); toast("Settings saved"); }
+};
+
+// =====================================================================================
+(async () => {
+  try { await loadSettings(); } catch (e) {}
+  try {   // seed charts with server-side history
+    for (const d of await api("/api/devices")) hist[d.id] = d.history || [];
+  } catch (e) {}
+  connect(); refreshStatus(); setInterval(refreshStatus, 4000);
+  setTimeout(loadDaily, 1500); setInterval(loadDaily, 60000);
+})();
+</script>
+</body>
+</html>

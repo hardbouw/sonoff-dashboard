@@ -1,0 +1,11 @@
+{
+  "ewelink": {
+    "appid": "APPID from your app at dev.ewelink.cc",
+    "appsecret": "APP SECRET from the same page",
+    "redirect_url": "http://127.0.0.1:8765/oauth/callback"
+  },
+  "tasmota": {
+    "user": "admin",
+    "password": ""
+  }
+}

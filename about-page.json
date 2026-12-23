@@ -1,0 +1,78 @@
+{
+  "_comment": "This app's part of the shared About page (AboutKit). After changing it, run: python3 -I \"/Users/hardusb/Documents/Coding Projects/AboutKit/tools/aboutkit.py\" sync /Users/hardusb/Documents/Coding Projects/Sonoff",
+  "name": "Sonoff Dashboard",
+  "glyph": "⚡",
+  "supportLine": "If Sonoff Dashboard saved you a few kilowatt-hours, a small gift keeps these apps free.",
+  "business": false,
+  "priceLabel": "free",
+  "copyrightYear": "2026",
+  "changelog": [
+    {
+      "version": "1.2.1",
+      "date": "December 2026",
+      "credit": "Hardus Bouwer",
+      "items": [
+        "The About page links to my other free apps and their source code on GitHub"
+      ]
+    },
+    {"version": "1.2", "date": "November 2026", "credit": "Hardus Bouwer", "items": [
+      "Readings are kept on disk, so the history and charts go back further and survive a restart",
+      "Import the history from the eWeLink app (its History CSV export) to fill in the days before the dashboard ran"
+    ]},
+    {"version": "1.1", "date": "November 2026", "credit": "Hardus Bouwer", "items": [
+      "Connect your eWeLink account: device names, and readings when the local network is quiet",
+      "Switch devices on and off, and see kWh used per day",
+      "Settings: your own heading, refresh intervals, which features each device shows, layouts, font sizes and colours, light or dark",
+      "Uses the full page width, with two devices side by side"
+    ]},
+    {"version": "1.0", "date": "November 2026", "credit": "Hardus Bouwer", "items": [
+      "The first version: live power, current, voltage, apparent power and power factor from a Sonoff POW R2",
+      "Peak power and current, surge current, lowest and highest voltage, energy used and a 15-minute chart",
+      "Finds devices by itself on your network, with stock eWeLink firmware or Tasmota"
+    ]}
+  ],
+  "licences": {
+    "summary": "Open-source libraries in this app",
+    "groups": [
+      {
+        "intro": "Its server is built on these open-source Python libraries, under the Apache License 2.0:",
+        "libraries": [
+          {"name": "aiohttp", "by": "aio-libs", "version": "3.14.5"},
+          {"name": "yarl", "by": "aio-libs", "version": "1.25.1"},
+          {"name": "multidict", "by": "aio-libs", "version": "7.2.1"},
+          {"name": "frozenlist", "by": "aio-libs", "version": "1.8.0"},
+          {"name": "aiosignal", "by": "aio-libs", "version": "1.4.0"},
+          {"name": "propcache", "by": "aio-libs", "version": "0.5.4"}
+        ],
+        "links": [
+          {"label": "Read the Apache License 2.0", "shared": "apache-2.0", "title": "Apache License 2.0"}
+        ]
+      },
+      {
+        "intro": "And these, under the MIT, BSD and Python Software Foundation licences:",
+        "libraries": [
+          {"name": "PyCryptodome", "by": "Helder Eijs", "version": "4.5.0"},
+          {"name": "attrs", "by": "Hynek Schlawack", "version": "26.1.0"},
+          {"name": "ifaddr", "by": "Stefan C. Mueller", "version": "0.2.0"},
+          {"name": "llhttp (in aiohttp)", "by": "Fedor Indutny", "version": "3.14.5"},
+          {"name": "aiohappyeyeballs", "by": "J. Nick Koston", "version": "2.7.1"}
+        ],
+        "links": [
+          {"label": "Read the licences", "file": "licenses/third-party.txt", "title": "MIT, BSD and PSF licences"}
+        ]
+      },
+      {
+        "intro": "And this one, under the GNU Lesser General Public License 2.1:",
+        "libraries": [
+          {"name": "python-zeroconf", "by": "The python-zeroconf authors", "version": "0.154.0"}
+        ],
+        "links": [
+          {"label": "Read the LGPL 2.1", "file": "licenses/lgpl-2.1.txt", "title": "GNU Lesser General Public License 2.1"}
+        ]
+      }
+    ]
+  },
+  "targets": [
+    {"platform": "web", "dir": "static/aboutkit"}
+  ]
+}
