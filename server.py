@@ -24,6 +24,7 @@ import json
 import logging
 import math
 import random
+import re
 import signal
 import socket
 import time
@@ -65,6 +66,11 @@ def to_float(v):
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def is_device_id(v) -> bool:
+    """Ids come from the network and become folder names, so only plain characters are allowed."""
+    return isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", v) is not None
 
 
 def local_ipv4() -> str:
@@ -553,6 +559,8 @@ class Registry:
         DEVICES_FILE.write_text(json.dumps(real, indent=2))
 
     def upsert(self, id, **fields) -> Device:
+        if not is_device_id(id):
+            raise ValueError("That isn't a valid Device ID.")
         dev = self.devices.get(id)
         changed = False
         if dev is None:
@@ -610,7 +618,7 @@ class LanDiscovery:
 
     def handle_txt(self, props: dict, ip, port):
         dev_id = props.get("id") or ""
-        if not dev_id:
+        if not is_device_id(dev_id):
             return
         dev = self.reg.upsert(dev_id, ip=ip, port=port, model=props.get("type"))
         dev.encrypted = props.get("encrypt") in ("true", "True", True)
@@ -695,18 +703,39 @@ class Tasmota:
         self.reg = reg
         self.cfg = cfg or {}
         self.session: ClientSession | None = None
+        self.asks: set[tuple] = set()   # hosts that asked for the password and took it
 
     async def query(self, ip, port, cmnd, timeout=3.0) -> dict:
         if self.session is None:
             self.session = ClientSession()
-        params = {"cmnd": cmnd}
-        if self.cfg.get("password"):   # only needed if you set a web admin password in Tasmota
-            params.update(user=self.cfg.get("user", "admin"), password=self.cfg["password"])
-        async with self.session.get(f"http://{ip}:{port}/cm", params=params,
+        host, password = (ip, port), self.cfg.get("password")
+        # The password only goes to a host that asks for it the way Tasmota does, never to
+        # everything the network scan finds on port 80.
+        if not password or host not in self.asks:
+            status, res = await self._get(ip, port, {"cmnd": cmnd}, timeout)
+            if not (isinstance(res, dict) and "user=" in str(res.get("WARNING", "")).lower()):
+                if status == 401:
+                    raise RuntimeError("Tasmota web password required - set tasmota.password in config.json")
+                return res
+        if password:
+            self.asks.discard(host)     # forgotten again when it stops answering
+            login = {"cmnd": cmnd, "user": self.cfg.get("user", "admin"), "password": password}
+            status, res = await self._get(ip, port, login, timeout)
+            if status != 401 and not (isinstance(res, dict) and "WARNING" in res):
+                self.asks.add(host)
+                return res
+            raise RuntimeError("Tasmota didn't accept tasmota.password in config.json")
+        raise RuntimeError("Tasmota web password required - set tasmota.password in config.json")
+
+    async def _get(self, ip, port, params, timeout):
+        async with self.session.get(f"http://{ip}:{port}/cm", params=params, allow_redirects=False,
                                     timeout=ClientTimeout(total=timeout)) as r:
-            if r.status == 401:
-                raise RuntimeError("Tasmota web password required - set tasmota.password in config.json")
-            return await r.json(content_type=None)
+            try:
+                return r.status, await r.json(content_type=None)
+            except ValueError:
+                if r.status == 401:
+                    return r.status, None
+                raise
 
     async def identify(self, ip, port=80):
         """Return the Device if a Tasmota firmware answers at ip:port, else None."""
@@ -717,8 +746,8 @@ class Tasmota:
         if not isinstance(st, dict) or "StatusNET" not in st:
             return None
         net, status = st["StatusNET"], st.get("Status", {})
-        mac = (net.get("Mac") or "").replace(":", "").lower()
-        dev_id = "tasmota-" + (mac or ip.replace(".", "-"))
+        mac = re.sub(r"[^0-9a-f]", "", str(net.get("Mac") or "").lower())[:12]
+        dev_id = "tasmota-" + (mac or re.sub(r"[^A-Za-z0-9]", "-", ip)[:50])
         friendly = status.get("FriendlyName")
         name = status.get("DeviceName") or (friendly[0] if isinstance(friendly, list) and friendly else None)
         version = (st.get("StatusFWR") or {}).get("Version", "")
@@ -937,6 +966,11 @@ class Cloud:
     async def _post(self, path, payload):
         return await self._call("POST", path, json=payload)
 
+    @staticmethod
+    def lan_fresh(dev) -> bool:
+        return bool(dev.source == "lan" and dev.last_update
+                    and now() - dev.last_update < max(SETTINGS["cloud_poll_interval"] * 2, 15))
+
     async def sync_devices(self):
         data = await self._get("/v2/device/thing", num=0)
         count = 0
@@ -947,9 +981,13 @@ class Cloud:
             # POWR2 is uiid 32; also accept anything reporting power metering
             if uiid != 32 and "power" not in params:
                 continue
+            if not is_device_id(item.get("deviceid")):
+                continue
             dev = self.reg.upsert(item["deviceid"], name=item.get("name"), devicekey=item.get("devicekey"),
                                   uiid=uiid, model=(item.get("productModel") or None))
-            if item.get("online"):
+            if self.lan_fresh(dev):
+                pass    # the list holds what the device last told eWeLink: older than the LAN's readings
+            elif item.get("online"):
                 dev.ingest(params, "cloud")
                 dev.last_error = None
             else:
@@ -979,8 +1017,7 @@ class Cloud:
                         if d.kind == "ewelink" and d.devicekey and d.uiid in (32, None)]
                 for d in ours:
                     t = now()
-                    lan_fresh = d.source == "lan" and d.last_update and t - d.last_update < max(interval * 2, 15)
-                    if lan_fresh:
+                    if self.lan_fresh(d):
                         continue
                     # Ask the POWR2 to stream real-time readings over the LAN for a while
                     if t - self.last_active.get(d.id, 0) >= self.UI_ACTIVE_EVERY and self.budget_ok():
@@ -1066,6 +1103,8 @@ def make_app(reg: Registry, lan: LanDiscovery, cloud: Cloud, tasmota: Tasmota) -
             if b.get("name"):
                 reg.upsert(dev.id, name=b["name"])
             return web.json_response(dev.snapshot())
+        if not is_device_id(b["id"].strip()):
+            raise web.HTTPBadRequest(text="That isn't a valid Device ID")
         dev = reg.upsert(b["id"].strip(), name=(b.get("name") or None), ip=(b.get("ip") or None),
                          devicekey=(b.get("devicekey") or None))
         return web.json_response(dev.snapshot())
